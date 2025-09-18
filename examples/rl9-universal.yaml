@@ -1,0 +1,41 @@
+apiVersion: kosmic.dev/v1alpha1
+kind: SystemImage
+metadata:
+  name: rl9-universal
+spec:
+  distro:
+    family: rocky
+    release: "9.4"
+    arch: [amd64, arm64]
+  sources:
+    repos: [baseos, appstream, epel]
+    mirrors:
+      mode: pinned
+      snapshot: 2025-09-01
+  chain:
+  - uses: osbuild.composer
+    with:
+      blueprint: blueprints/minimal.toml
+  - uses: virt.customize
+    with:
+      scripts: [hardening.sh]
+      sshd: disabled
+  - uses: packer.aws
+    with:
+      template: packer/aws.json
+      regions: [us-west-2]
+  artifacts:
+  - format: qcow2
+  - format: iso
+  - format: ami
+  - format: oci
+  kvmPolicy: auto
+  tests: [boot-smoke, cis-scan]
+  policyGates:
+    requireSBOM: true
+    maxCriticalCVEs: 0
+  publish:
+    oci:
+      registry: ghcr.io/jmh-devel
+    s3:
+      bucket: kosmic-artifacts

@@ -1,0 +1,30 @@
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: osbuild-task
+spec:
+  params:
+  - name: blueprint
+    type: string
+  workspaces:
+  - name: source
+  - name: output
+  steps:
+  - name: run-osbuild
+    image: kosmic/osbuild-adapter:latest
+    script: |
+      #!/bin/bash
+      osbuild --store /tmp/osbuild-store --output $(workspaces.output.path) /blueprints/$(params.blueprint)
+    securityContext:
+      privileged: true
+    volumeMounts:
+    - name: dev-kvm
+      mountPath: /dev/kvm
+  volumes:
+  - name: dev-kvm
+    hostPath:
+      path: /dev/kvm
+  tolerations:
+  - key: "kvm"
+    operator: "Exists"
+    effect: "NoSchedule"

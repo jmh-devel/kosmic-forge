@@ -1,0 +1,22 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kosmic-controller
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: kosmic-controller
+  template:
+    metadata:
+      labels:
+        app: kosmic-controller
+    spec:
+      containers:
+      - name: controller
+        image: kosmic/controller:latest
+        ports:
+        - containerPort: 8080
+        env:
+        - name: WATCH_NAMESPACE
+          value: ""

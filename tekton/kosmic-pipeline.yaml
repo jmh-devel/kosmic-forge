@@ -1,0 +1,42 @@
+apiVersion: tekton.dev/v1
+kind: Pipeline
+metadata:
+  name: kosmic-build-pipeline
+spec:
+  params:
+  - name: systemImageRef
+    type: string
+  workspaces:
+  - name: source
+  - name: output
+  tasks:
+  - name: osbuild
+    taskRef:
+      name: osbuild-task
+    workspaces:
+    - name: source
+      workspace: source
+    - name: output
+      workspace: output
+    params:
+    - name: blueprint
+      value: $(params.systemImageRef)
+  - name: virt-customize
+    taskRef:
+      name: virt-customize-task
+    runAfter: [osbuild]
+    workspaces:
+    - name: source
+      workspace: output
+    - name: output
+      workspace: output
+  - name: prism-scan
+    taskRef:
+      name: prism-scan-task
+    runAfter: [virt-customize]
+    workspaces:
+    - name: artifacts
+      workspace: output
+    params:
+    - name: target
+      value: vm:$(workspaces.output.path)/disk.qcow2
