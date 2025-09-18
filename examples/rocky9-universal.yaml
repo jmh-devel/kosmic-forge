@@ -1,0 +1,183 @@
+apiVersion: kosmic.dev/v1alpha1
+kind: SystemImage
+metadata:
+  name: rocky9-universal
+  namespace: kosmic-system
+spec:
+  distro:
+    family: rocky
+    release: "9.4"
+    arch: [amd64, arm64]
+  sources:
+    repos: [baseos, appstream, epel]
+    mirrors:
+      mode: pinned
+      snapshot: "2025-09-01"
+  chain:
+    - uses: osbuild.composer
+      with:
+        blueprint: blueprints/minimal.toml
+        distro: rocky-9.4
+    - uses: virt.customize
+      with:
+        scripts: [hardening.sh]
+        commands:
+          - systemctl disable firewalld
+          - systemctl enable sshd
+    - uses: packer.aws
+      with:
+        template: packer/aws.json
+        regions: [us-west-2, us-east-1]
+    - uses: bootc.package
+      with:
+        registry: ghcr.io/tacitness
+        repository: rocky9-bootc
+  artifacts:
+    - format: qcow2
+      compression: xz
+      size: 4GB
+    - format: iso
+    - format: ami
+    - format: oci
+  kvmPolicy: auto
+  tests: [boot-smoke, cis-scan]
+  policyGates:
+    requireSBOM: true
+    requireSigning: false
+    maxCriticalCVEs: 0
+    maxHighCVEs: 5
+    licenseAllowlist:
+      - MIT
+      - Apache-2.0
+      - BSD-3-Clause
+      - GPL-2.0-or-later
+      - GPL-3.0-or-later
+  publish:
+    oci:
+      registry: ghcr.io/tacitness
+      repository: rocky9-universal
+      tags: [latest, "9.4", "9.4-{{.Build}}"]
+    s3:
+      bucket: kosmic-artifacts
+      prefix: rocky9/
+    cloudCatalogs:
+      - provider: aws
+        regions: [us-west-2, us-east-1]
+        public: false
+---
+apiVersion: kosmic.dev/v1alpha1
+kind: BuilderPlugin
+metadata:
+  name: osbuild.composer
+  namespace: kosmic-system
+spec:
+  displayName: "OSBuild Composer"
+  description: "Red Hat OSBuild composer for RPM-based distributions"
+  version: "1.0.0"
+  image: "ghcr.io/tacitness/adapter-osbuild:v0.1.0"
+  entrypoint: ["/usr/local/bin/entrypoint.sh"]
+  capabilities:
+    formats: [qcow2, raw, iso, vmdk, ami]
+    distroFamilies: [rhel, centos, fedora, rocky]
+    architectures: [amd64, arm64]
+    requiresKVM: false
+    requiresPrivileged: true
+    requiresNetworking: true
+  parameters:
+    blueprint:
+      type: string
+      description: "Blueprint file to use"
+      default: "minimal.toml"
+    distro:
+      type: string
+      description: "Target distribution"
+      required: true
+  resources:
+    requests:
+      cpu: "1000m"
+      memory: "2Gi"
+      storage: "10Gi"
+    limits:
+      cpu: "4000m"
+      memory: "8Gi"
+      storage: "50Gi"
+  healthCheck:
+    command: ["/usr/bin/composer-cli", "status", "show"]
+    intervalSeconds: 30
+    timeoutSeconds: 10
+    failureThreshold: 3
+  caching:
+    enabled: true
+    cacheKey: "osbuild-{{.Distro}}-{{.Arch}}-{{.BlueprintHash}}"
+    ttl: "24h"
+---
+apiVersion: kosmic.dev/v1alpha1
+kind: PromotionPolicy
+metadata:
+  name: standard-promotion
+  namespace: kosmic-system
+spec:
+  displayName: "Standard Promotion Policy"
+  description: "Standard three-tier promotion: dev → test → prod"
+  channels:
+    - name: dev
+      displayName: "Development"
+      order: 0
+      autoPromote: true
+      gates:
+        requireSBOM: true
+        requireSigning: false
+        maxCriticalCVEs: 10
+        maxHighCVEs: 50
+        testSuites: [smoke-test]
+    - name: test
+      displayName: "Testing"
+      order: 1
+      autoPromote: false
+      gates:
+        requireSBOM: true
+        requireSigning: true
+        maxCriticalCVEs: 5
+        maxHighCVEs: 20
+        testSuites: [smoke-test, integration-test]
+        approvals:
+          - name: qa-approval
+            approvers: [qa-team]
+            required: true
+    - name: prod
+      displayName: "Production"
+      order: 2
+      autoPromote: false
+      gates:
+        requireSBOM: true
+        requireSigning: true
+        requireAttestation: true
+        maxCriticalCVEs: 0
+        maxHighCVEs: 5
+        testSuites: [smoke-test, integration-test, security-scan]
+        licensePolicy:
+          mode: allowlist
+          allowedLicenses: [MIT, Apache-2.0, BSD-3-Clause]
+        approvals:
+          - name: security-approval
+            approvers: [security-team]
+            required: true
+          - name: release-approval
+            approvers: [release-team]
+            required: true
+  notifications:
+    slack:
+      enabled: true
+      webhook: "https://hooks.slack.com/services/..."
+      channel: "#kosmic-builds"
+      events: [promotion-completed, gate-failed]
+  retentionPolicy:
+    dev:
+      maxAge: "7d"
+      maxCount: 10
+    test:
+      maxAge: "30d"
+      maxCount: 50
+    prod:
+      maxAge: "1y"
+      maxCount: 100

@@ -1,0 +1,103 @@
+architecture: {{ $DEBIAN_ARCH | default "amd64" }}
+
+actions:
+  - action: debootstrap
+    suite: {{ $DEBIAN_SUITE | default "bookworm" }}
+    components:
+      - main
+      - contrib
+      - non-free
+    mirror: {{ $DEBIAN_MIRROR | default "http://deb.debian.org/debian" }}
+    variant: minbase
+
+  - action: apt
+    recommends: false
+    packages:
+      - systemd
+      - openssh-server
+      - cloud-init
+      - bash-completion
+      - curl
+      - wget
+      - vim-tiny
+      - less
+      - iputils-ping
+      - iproute2
+      - ca-certificates
+      - gnupg
+
+  - action: run
+    chroot: true
+    script: |
+      #!/bin/bash
+      set -e
+      
+      # Configure systemd services
+      systemctl enable systemd-networkd
+      systemctl enable systemd-resolved
+      systemctl enable ssh
+      systemctl enable cloud-init
+      
+      # Create kosmic user
+      useradd -m -s /bin/bash -G sudo kosmic
+      echo 'kosmic:kosmic' | chpasswd
+      
+      # Configure SSH
+      sed -i 's/#PermitRootLogin prohibit-password/PermitRootLogin yes/' /etc/ssh/sshd_config
+      sed -i 's/#PasswordAuthentication yes/PasswordAuthentication yes/' /etc/ssh/sshd_config
+      
+      # Set timezone
+      ln -sf /usr/share/zoneinfo/UTC /etc/localtime
+      
+      # Clean up
+      apt-get clean
+      rm -rf /var/lib/apt/lists/*
+
+  - action: image-partition
+    imagename: debian-{{ $DEBIAN_SUITE | default "bookworm" }}.img
+    imagesize: 4GB
+    partitiontype: msdos
+    mountpoints:
+      - mountpoint: /
+        partition: root
+    partitions:
+      - name: root
+        fs: ext4
+        start: 1MiB
+        end: 100%
+        flags: [ boot ]
+
+  - action: filesystem-deploy
+    setup-kernel-cmdline: true
+    setup-fstab: true
+
+  - action: run
+    chroot: true
+    script: |
+      #!/bin/bash
+      set -e
+      
+      # Install and configure GRUB
+      apt-get update
+      apt-get install -y grub-pc
+      grub-install /dev/loop0
+      update-grub
+
+  - action: run
+    chroot: true
+    script: |
+      #!/bin/bash
+      set -e
+      
+      # Final cleanup
+      apt-get clean
+      rm -rf /var/lib/apt/lists/*
+      rm -rf /tmp/*
+      rm -rf /var/tmp/*
+      
+      # Clear machine-id
+      truncate -s 0 /etc/machine-id
+
+  - action: compress
+    compression: gz
+    file: debian-{{ $DEBIAN_SUITE | default "bookworm" }}.img

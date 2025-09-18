@@ -1,0 +1,407 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: systemimages.kosmic.dev
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.13.0
+spec:
+  group: kosmic.dev
+  names:
+    kind: SystemImage
+    listKind: SystemImageList
+    plural: systemimages
+    singular: systemimage
+  scope: Namespaced
+  versions:
+  - name: v1alpha1
+    served: true
+    storage: true
+    schema:
+      openAPIV3Schema:
+        description: SystemImage represents a declarative specification for building system images
+        type: object
+        properties:
+          apiVersion:
+            description: 'APIVersion defines the versioned schema'
+            type: string
+          kind:
+            description: 'Kind is a string value representing the REST resource'
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: SystemImageSpec defines the desired state of SystemImage
+            type: object
+            properties:
+              distro:
+                description: Distribution specification
+                type: object
+                properties:
+                  family:
+                    description: Distribution family (rocky, debian, ubuntu, fedora, etc.)
+                    type: string
+                    enum:
+                    - rocky
+                    - rhel
+                    - centos
+                    - fedora
+                    - debian
+                    - ubuntu
+                    - suse
+                    - opensuse
+                    - arch
+                    - alpine
+                  release:
+                    description: Distribution release version
+                    type: string
+                  arch:
+                    description: Target architectures
+                    type: array
+                    items:
+                      type: string
+                      enum:
+                      - amd64
+                      - arm64
+                      - armv7
+                      - s390x
+                      - ppc64le
+                required:
+                - family
+                - release
+                - arch
+              sources:
+                description: Source repositories and mirrors
+                type: object
+                properties:
+                  repos:
+                    description: Repository names to enable
+                    type: array
+                    items:
+                      type: string
+                  mirrors:
+                    description: Mirror configuration
+                    type: object
+                    properties:
+                      mode:
+                        description: Mirror mode
+                        type: string
+                        enum:
+                        - pinned
+                        - latest
+                        - custom
+                      snapshot:
+                        description: Snapshot date for pinned mode
+                        type: string
+                        format: date
+                      customUrls:
+                        description: Custom mirror URLs
+                        type: array
+                        items:
+                          type: string
+              chain:
+                description: Build chain specification
+                type: array
+                items:
+                  type: object
+                  properties:
+                    uses:
+                      description: Builder adapter to use
+                      type: string
+                    with:
+                      description: Builder-specific configuration
+                      type: object
+                      x-kubernetes-preserve-unknown-fields: true
+                    env:
+                      description: Environment variables for this step
+                      type: object
+                      additionalProperties:
+                        type: string
+                    resources:
+                      description: Resource requirements
+                      type: object
+                      properties:
+                        cpu:
+                          type: string
+                        memory:
+                          type: string
+                        storage:
+                          type: string
+                  required:
+                  - uses
+              artifacts:
+                description: Desired output artifacts
+                type: array
+                items:
+                  type: object
+                  properties:
+                    format:
+                      description: Artifact format
+                      type: string
+                      enum:
+                      - qcow2
+                      - raw
+                      - iso
+                      - vmdk
+                      - vdi
+                      - ova
+                      - oci
+                      - bootc
+                      - ami
+                      - azure
+                      - gce
+                    compression:
+                      description: Compression format
+                      type: string
+                      enum:
+                      - none
+                      - gzip
+                      - xz
+                      - zstd
+                    size:
+                      description: Disk size (for VM images)
+                      type: string
+                  required:
+                  - format
+              kvmPolicy:
+                description: KVM requirement policy
+                type: string
+                enum:
+                - require
+                - avoid
+                - auto
+                default: auto
+              tests:
+                description: Test specifications to run
+                type: array
+                items:
+                  type: string
+              policyGates:
+                description: Policy gates for promotion
+                type: object
+                properties:
+                  requireSBOM:
+                    description: Require SBOM generation
+                    type: boolean
+                    default: true
+                  requireSigning:
+                    description: Require artifact signing
+                    type: boolean
+                    default: false
+                  maxCriticalCVEs:
+                    description: Maximum allowed critical CVEs
+                    type: integer
+                    minimum: 0
+                  maxHighCVEs:
+                    description: Maximum allowed high CVEs
+                    type: integer
+                    minimum: 0
+                  licenseAllowlist:
+                    description: Allowed license types
+                    type: array
+                    items:
+                      type: string
+                  customPolicies:
+                    description: Custom policy references
+                    type: array
+                    items:
+                      type: string
+              publish:
+                description: Publication targets
+                type: object
+                properties:
+                  oci:
+                    description: OCI registry configuration
+                    type: object
+                    properties:
+                      registry:
+                        description: Registry URL
+                        type: string
+                      repository:
+                        description: Repository name
+                        type: string
+                      tags:
+                        description: Tags to apply
+                        type: array
+                        items:
+                          type: string
+                    required:
+                    - registry
+                  s3:
+                    description: S3-compatible storage configuration
+                    type: object
+                    properties:
+                      bucket:
+                        description: Bucket name
+                        type: string
+                      prefix:
+                        description: Key prefix
+                        type: string
+                      endpoint:
+                        description: S3 endpoint URL
+                        type: string
+                    required:
+                    - bucket
+                  cloudCatalogs:
+                    description: Cloud marketplace catalogs
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        provider:
+                          description: Cloud provider
+                          type: string
+                          enum:
+                          - aws
+                          - azure
+                          - gcp
+                        regions:
+                          description: Target regions
+                          type: array
+                          items:
+                            type: string
+                        public:
+                          description: Make publicly available
+                          type: boolean
+                          default: false
+            required:
+            - distro
+            - chain
+            - artifacts
+          status:
+            description: SystemImageStatus defines the observed state of SystemImage
+            type: object
+            properties:
+              phase:
+                description: Current phase
+                type: string
+                enum:
+                - pending
+                - building
+                - testing
+                - publishing
+                - completed
+                - failed
+              conditions:
+                description: Conditions represent the latest available observations
+                type: array
+                items:
+                  type: object
+                  properties:
+                    type:
+                      description: Type of condition
+                      type: string
+                    status:
+                      description: Status of the condition
+                      type: string
+                      enum:
+                      - "True"
+                      - "False"
+                      - Unknown
+                    lastTransitionTime:
+                      description: Last time the condition transitioned
+                      type: string
+                      format: date-time
+                    reason:
+                      description: Reason for the condition's last transition
+                      type: string
+                    message:
+                      description: Human readable message
+                      type: string
+                  required:
+                  - type
+                  - status
+              buildRun:
+                description: Associated build pipeline run
+                type: object
+                properties:
+                  name:
+                    description: Pipeline run name
+                    type: string
+                  namespace:
+                    description: Pipeline run namespace
+                    type: string
+                  startTime:
+                    description: Build start time
+                    type: string
+                    format: date-time
+                  completionTime:
+                    description: Build completion time
+                    type: string
+                    format: date-time
+              artifacts:
+                description: Generated artifacts
+                type: array
+                items:
+                  type: object
+                  properties:
+                    format:
+                      description: Artifact format
+                      type: string
+                    url:
+                      description: Artifact URL/location
+                      type: string
+                    size:
+                      description: Artifact size in bytes
+                      type: integer
+                    checksum:
+                      description: Artifact checksum
+                      type: object
+                      properties:
+                        algorithm:
+                          type: string
+                        value:
+                          type: string
+                    sbomRef:
+                      description: Reference to SBOM artifact
+                      type: string
+                    signatureRef:
+                      description: Reference to signature
+                      type: string
+              scanResults:
+                description: PRISM inspection results
+                type: object
+                properties:
+                  scanId:
+                    description: PRISM scan identifier
+                    type: string
+                  status:
+                    description: Scan status
+                    type: string
+                    enum:
+                    - pending
+                    - running
+                    - completed
+                    - failed
+                  summary:
+                    description: Vulnerability summary
+                    type: object
+                    properties:
+                      critical:
+                        type: integer
+                      high:
+                        type: integer
+                      medium:
+                        type: integer
+                      low:
+                        type: integer
+                  reportUrl:
+                    description: URL to detailed scan report
+                    type: string
+    additionalPrinterColumns:
+    - name: Phase
+      type: string
+      description: Current phase
+      jsonPath: .status.phase
+    - name: Distro
+      type: string
+      description: Distribution family
+      jsonPath: .spec.distro.family
+    - name: Release
+      type: string
+      description: Distribution release
+      jsonPath: .spec.distro.release
+    - name: Age
+      type: date
+      jsonPath: .metadata.creationTimestamp
+    subresources:
+      status: {}

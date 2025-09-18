@@ -1,0 +1,53 @@
+name = "kosmic-minimal"
+description = "Minimal system image for KOSMIC Forge"
+version = "0.1.0"
+modules = []
+groups = []
+
+[[packages]]
+name = "kernel"
+version = "*"
+
+[[packages]]
+name = "systemd"
+version = "*"
+
+[[packages]]
+name = "openssh-server"
+version = "*"
+
+[[packages]]
+name = "cloud-init"
+version = "*"
+
+[[packages]]
+name = "bash-completion"
+version = "*"
+
+[customizations]
+hostname = "kosmic-minimal"
+
+[customizations.kernel]
+append = "rhgb quiet"
+
+[customizations.services]
+enabled = ["sshd", "cloud-init"]
+disabled = ["firewalld"]
+
+[customizations.users]
+[[customizations.users.user]]
+name = "kosmic"
+description = "KOSMIC default user"
+password = "$6$rounds=4096$kosmic$hashed_password_here"
+home = "/home/kosmic"
+shell = "/bin/bash"
+groups = ["wheel", "users"]
+uid = 1001
+gid = 1001
+
+[customizations.timezone]
+timezone = "UTC"
+
+[customizations.locale]
+languages = ["en_US.UTF-8"]
+keyboard = "us"

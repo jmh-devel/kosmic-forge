@@ -1,0 +1,127 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kosmic-system
+  labels:
+    name: kosmic-system
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kosmic-controller
+  namespace: kosmic-system
+  labels:
+    app: kosmic-controller
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: kosmic-controller
+  template:
+    metadata:
+      labels:
+        app: kosmic-controller
+    spec:
+      serviceAccountName: kosmic-controller
+      containers:
+      - name: controller
+        image: ghcr.io/tacitness/kosmic-controller:v0.1.0
+        command: ["/manager"]
+        args:
+        - --leader-elect
+        - --metrics-bind-address=:8080
+        - --health-probe-bind-address=:8081
+        ports:
+        - name: metrics
+          containerPort: 8080
+          protocol: TCP
+        - name: health
+          containerPort: 8081
+          protocol: TCP
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: health
+          initialDelaySeconds: 30
+          periodSeconds: 30
+        readinessProbe:
+          httpGet:
+            path: /readyz
+            port: health
+          initialDelaySeconds: 5
+          periodSeconds: 10
+        resources:
+          limits:
+            cpu: 500m
+            memory: 512Mi
+          requests:
+            cpu: 100m
+            memory: 128Mi
+        env:
+        - name: POD_NAMESPACE
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.namespace
+        - name: POD_NAME
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.name
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: kosmic-controller
+  namespace: kosmic-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: kosmic-controller
+rules:
+- apiGroups: [""]
+  resources: ["events", "configmaps", "secrets"]
+  verbs: ["create", "update", "patch", "get", "list", "watch"]
+- apiGroups: [""]
+  resources: ["pods", "services"]
+  verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+- apiGroups: ["apps"]
+  resources: ["deployments", "replicasets"]
+  verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+- apiGroups: ["kosmic.dev"]
+  resources: ["systemimages", "builderplugins", "promotionpolicies"]
+  verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+- apiGroups: ["kosmic.dev"]
+  resources: ["systemimages/status", "builderplugins/status", "promotionpolicies/status"]
+  verbs: ["get", "update", "patch"]
+- apiGroups: ["tekton.dev"]
+  resources: ["pipelineruns", "taskruns", "pipelines", "tasks"]
+  verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: kosmic-controller
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: kosmic-controller
+subjects:
+- kind: ServiceAccount
+  name: kosmic-controller
+  namespace: kosmic-system
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: kosmic-controller-metrics
+  namespace: kosmic-system
+  labels:
+    app: kosmic-controller
+spec:
+  selector:
+    app: kosmic-controller
+  ports:
+  - name: metrics
+    port: 8080
+    targetPort: 8080
+    protocol: TCP

@@ -1,0 +1,190 @@
+apiVersion: tekton.dev/v1beta1
+kind: Pipeline
+metadata:
+  name: kosmic-build-pipeline
+  namespace: kosmic-system
+spec:
+  description: KOSMIC build pipeline for SystemImage resources
+  params:
+    - name: system-image-name
+      description: Name of the SystemImage resource
+      type: string
+    - name: system-image-namespace
+      description: Namespace of the SystemImage resource
+      type: string
+      default: kosmic-system
+    - name: build-id
+      description: Unique build identifier
+      type: string
+  workspaces:
+    - name: source
+      description: Source workspace for blueprints/recipes
+    - name: artifacts
+      description: Workspace for build artifacts
+    - name: reports
+      description: Workspace for scan reports
+    - name: cache
+      description: Cache workspace for build dependencies
+      optional: true
+  tasks:
+    # Fetch SystemImage resource and prepare build context
+    - name: prepare-build
+      taskRef:
+        name: prepare-build-task
+      params:
+        - name: system-image-name
+          value: $(params.system-image-name)
+        - name: system-image-namespace
+          value: $(params.system-image-namespace)
+        - name: build-id
+          value: $(params.build-id)
+      workspaces:
+        - name: source
+          workspace: source
+        - name: output
+          workspace: artifacts
+    
+    # Build chain execution (dynamic based on SystemImage spec)
+    - name: build-step-1
+      taskRef:
+        name: kosmic-builder-task
+      runAfter: [prepare-build]
+      params:
+        - name: adapter-image
+          value: "$(tasks.prepare-build.results.step1-image)"
+        - name: adapter-config
+          value: "$(tasks.prepare-build.results.step1-config)"
+        - name: requires-kvm
+          value: "$(tasks.prepare-build.results.step1-requires-kvm)"
+        - name: requires-privileged
+          value: "$(tasks.prepare-build.results.step1-requires-privileged)"
+      workspaces:
+        - name: source
+          workspace: source
+        - name: output
+          workspace: artifacts
+        - name: cache
+          workspace: cache
+      when:
+        - input: "$(tasks.prepare-build.results.build-steps)"
+          operator: gte
+          values: ["1"]
+    
+    - name: build-step-2
+      taskRef:
+        name: kosmic-builder-task
+      runAfter: [build-step-1]
+      params:
+        - name: adapter-image
+          value: "$(tasks.prepare-build.results.step2-image)"
+        - name: adapter-config
+          value: "$(tasks.prepare-build.results.step2-config)"
+        - name: requires-kvm
+          value: "$(tasks.prepare-build.results.step2-requires-kvm)"
+        - name: requires-privileged
+          value: "$(tasks.prepare-build.results.step2-requires-privileged)"
+      workspaces:
+        - name: source
+          workspace: artifacts  # Previous step output becomes input
+        - name: output
+          workspace: artifacts
+        - name: cache
+          workspace: cache
+      when:
+        - input: "$(tasks.prepare-build.results.build-steps)"
+          operator: gte
+          values: ["2"]
+    
+    # PRISM inspection
+    - name: prism-scan
+      taskRef:
+        name: prism-scan-task
+      runAfter: [build-step-1, build-step-2]
+      params:
+        - name: target
+          value: "vm:auto"  # Auto-detect VM artifacts
+        - name: scan-options
+          value: |
+            {
+              "sbom": true,
+              "vulns": true,
+              "policies": true,
+              "format": "cyclonedx"
+            }
+        - name: output-format
+          value: "json,html"
+      workspaces:
+        - name: artifacts
+          workspace: artifacts
+        - name: reports
+          workspace: reports
+    
+    # Policy gate validation
+    - name: validate-policies
+      taskRef:
+        name: policy-gate-task
+      runAfter: [prism-scan]
+      params:
+        - name: system-image-name
+          value: $(params.system-image-name)
+        - name: system-image-namespace
+          value: $(params.system-image-namespace)
+      workspaces:
+        - name: reports
+          workspace: reports
+    
+    # Artifact signing and SBOM attachment
+    - name: sign-artifacts
+      taskRef:
+        name: cosign-sign-task
+      runAfter: [validate-policies]
+      params:
+        - name: artifacts-path
+          value: "$(workspaces.artifacts.path)"
+      workspaces:
+        - name: artifacts
+          workspace: artifacts
+        - name: reports
+          workspace: reports
+      when:
+        - input: "$(tasks.prepare-build.results.require-signing)"
+          operator: in
+          values: ["true"]
+    
+    # Publish artifacts
+    - name: publish-artifacts
+      taskRef:
+        name: publish-artifacts-task
+      runAfter: [sign-artifacts]
+      params:
+        - name: system-image-name
+          value: $(params.system-image-name)
+        - name: system-image-namespace
+          value: $(params.system-image-namespace)
+        - name: build-id
+          value: $(params.build-id)
+      workspaces:
+        - name: artifacts
+          workspace: artifacts
+        - name: reports
+          workspace: reports
+  
+  # Pipeline completion status update
+  finally:
+    - name: update-status
+      taskRef:
+        name: update-systemimage-status-task
+      params:
+        - name: system-image-name
+          value: $(params.system-image-name)
+        - name: system-image-namespace
+          value: $(params.system-image-namespace)
+        - name: build-id
+          value: $(params.build-id)
+        - name: pipeline-status
+          value: "$(tasks.status)"
+      workspaces:
+        - name: artifacts
+          workspace: artifacts
+        - name: reports
+          workspace: reports

@@ -1,0 +1,214 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: builderplugins.kosmic.dev
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.13.0
+spec:
+  group: kosmic.dev
+  names:
+    kind: BuilderPlugin
+    listKind: BuilderPluginList
+    plural: builderplugins
+    singular: builderplugin
+  scope: Namespaced
+  versions:
+  - name: v1alpha1
+    served: true
+    storage: true
+    schema:
+      openAPIV3Schema:
+        description: BuilderPlugin represents a pluggable builder adapter
+        type: object
+        properties:
+          apiVersion:
+            description: 'APIVersion defines the versioned schema'
+            type: string
+          kind:
+            description: 'Kind is a string value representing the REST resource'
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: BuilderPluginSpec defines the desired state of BuilderPlugin
+            type: object
+            properties:
+              displayName:
+                description: Human-readable name for the plugin
+                type: string
+              description:
+                description: Plugin description
+                type: string
+              version:
+                description: Plugin version
+                type: string
+              image:
+                description: Container image for the builder
+                type: string
+              entrypoint:
+                description: Container entrypoint command
+                type: array
+                items:
+                  type: string
+              capabilities:
+                description: Plugin capabilities
+                type: object
+                properties:
+                  formats:
+                    description: Supported output formats
+                    type: array
+                    items:
+                      type: string
+                  distroFamilies:
+                    description: Supported distribution families
+                    type: array
+                    items:
+                      type: string
+                  architectures:
+                    description: Supported architectures
+                    type: array
+                    items:
+                      type: string
+                  requiresKVM:
+                    description: Whether KVM is required
+                    type: boolean
+                    default: false
+                  requiresPrivileged:
+                    description: Whether privileged mode is required
+                    type: boolean
+                    default: false
+                  requiresNetworking:
+                    description: Whether network access is required
+                    type: boolean
+                    default: true
+              parameters:
+                description: Parameter schema (JSONSchema)
+                type: object
+                x-kubernetes-preserve-unknown-fields: true
+              resources:
+                description: Default resource requirements
+                type: object
+                properties:
+                  requests:
+                    type: object
+                    properties:
+                      cpu:
+                        type: string
+                      memory:
+                        type: string
+                      storage:
+                        type: string
+                  limits:
+                    type: object
+                    properties:
+                      cpu:
+                        type: string
+                      memory:
+                        type: string
+                      storage:
+                        type: string
+              healthCheck:
+                description: Health check configuration
+                type: object
+                properties:
+                  command:
+                    description: Command to run for health check
+                    type: array
+                    items:
+                      type: string
+                  intervalSeconds:
+                    description: Health check interval
+                    type: integer
+                    default: 30
+                  timeoutSeconds:
+                    description: Health check timeout
+                    type: integer
+                    default: 5
+                  failureThreshold:
+                    description: Failure threshold
+                    type: integer
+                    default: 3
+              caching:
+                description: Caching configuration
+                type: object
+                properties:
+                  enabled:
+                    description: Whether caching is enabled
+                    type: boolean
+                    default: true
+                  cacheKey:
+                    description: Cache key template
+                    type: string
+                  ttl:
+                    description: Cache TTL
+                    type: string
+                    default: 24h
+            required:
+            - displayName
+            - image
+            - capabilities
+          status:
+            description: BuilderPluginStatus defines the observed state of BuilderPlugin
+            type: object
+            properties:
+              phase:
+                description: Current phase
+                type: string
+                enum:
+                - available
+                - unavailable
+                - deprecated
+              conditions:
+                description: Conditions represent the latest available observations
+                type: array
+                items:
+                  type: object
+                  properties:
+                    type:
+                      description: Type of condition
+                      type: string
+                    status:
+                      description: Status of the condition
+                      type: string
+                      enum:
+                      - "True"
+                      - "False"
+                      - Unknown
+                    lastTransitionTime:
+                      description: Last time the condition transitioned
+                      type: string
+                      format: date-time
+                    reason:
+                      description: Reason for the condition's last transition
+                      type: string
+                    message:
+                      description: Human readable message
+                      type: string
+                  required:
+                  - type
+                  - status
+              usageCount:
+                description: Number of times this plugin has been used
+                type: integer
+              lastUsed:
+                description: Last time this plugin was used
+                type: string
+                format: date-time
+    additionalPrinterColumns:
+    - name: Phase
+      type: string
+      description: Current phase
+      jsonPath: .status.phase
+    - name: Version
+      type: string
+      description: Plugin version
+      jsonPath: .spec.version
+    - name: KVM Required
+      type: boolean
+      description: Requires KVM
+      jsonPath: .spec.capabilities.requiresKVM
+    - name: Age
+      type: date
+      jsonPath: .metadata.creationTimestamp
+    subresources:
+      status: {}

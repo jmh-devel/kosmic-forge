@@ -1,0 +1,87 @@
+apiVersion: tekton.dev/v1beta1
+kind: Task
+metadata:
+  name: prism-scan-task
+  namespace: kosmic-system
+spec:
+  description: PRISM inspection task for scanning artifacts
+  params:
+    - name: target
+      description: Target to scan (oci:, vm:, fs:, ssh:)
+      type: string
+    - name: scan-options
+      description: JSON options for PRISM scan
+      type: string
+      default: "{}"
+    - name: output-format
+      description: Output format (json, html, markdown)
+      type: string
+      default: "json"
+  workspaces:
+    - name: artifacts
+      description: Workspace containing artifacts to scan
+    - name: reports
+      description: Output workspace for scan reports
+  steps:
+    - name: prism-scan
+      image: ghcr.io/tacitness/prism:v0.1.0
+      workingDir: /workspace
+      env:
+        - name: PRISM_TARGET
+          value: $(params.target)
+        - name: PRISM_OPTIONS
+          value: $(params.scan-options)
+        - name: OUTPUT_FORMAT
+          value: $(params.output-format)
+      script: |
+        #!/bin/bash
+        set -euo pipefail
+        
+        echo "Starting PRISM inspection..."
+        echo "Target: $PRISM_TARGET"
+        echo "Options: $PRISM_OPTIONS"
+        
+        # Determine target type and path
+        if [[ "$PRISM_TARGET" == "vm:"* ]]; then
+          # VM image scanning
+          VM_PATH="${PRISM_TARGET#vm:}"
+          if [[ "$VM_PATH" == "auto" ]]; then
+            # Find VM artifacts in workspace
+            VM_PATH=$(find "$(workspaces.artifacts.path)" -name "*.qcow2" -o -name "*.raw" -o -name "*.vmdk" | head -1)
+            if [[ -z "$VM_PATH" ]]; then
+              echo "No VM artifacts found for scanning"
+              exit 1
+            fi
+          fi
+          
+          echo "Scanning VM image: $VM_PATH"
+          /usr/local/bin/prism scan vm:"$VM_PATH" \
+            --guestfs \
+            --out "$(workspaces.reports.path)/prism-report.json" \
+            --report "$OUTPUT_FORMAT"
+            
+        elif [[ "$PRISM_TARGET" == "oci:"* ]]; then
+          # OCI image scanning
+          echo "Scanning OCI image: $PRISM_TARGET"
+          /usr/local/bin/prism scan "$PRISM_TARGET" \
+            --out "$(workspaces.reports.path)/prism-report.json" \
+            --report "$OUTPUT_FORMAT"
+            
+        else
+          echo "Unsupported target type: $PRISM_TARGET"
+          exit 1
+        fi
+        
+        # Generate summary
+        echo "PRISM scan completed successfully"
+        ls -la "$(workspaces.reports.path)"/
+      securityContext:
+        runAsUser: 0
+        privileged: false
+      volumeMounts:
+        - name: libguestfs-cache
+          mountPath: /var/cache/libguestfs
+          readOnly: false
+  volumes:
+    - name: libguestfs-cache
+      emptyDir: {}

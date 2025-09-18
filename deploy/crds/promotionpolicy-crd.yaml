@@ -1,0 +1,314 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: promotionpolicies.kosmic.dev
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.13.0
+spec:
+  group: kosmic.dev
+  names:
+    kind: PromotionPolicy
+    listKind: PromotionPolicyList
+    plural: promotionpolicies
+    singular: promotionpolicy
+  scope: Namespaced
+  versions:
+  - name: v1alpha1
+    served: true
+    storage: true
+    schema:
+      openAPIV3Schema:
+        description: PromotionPolicy defines promotion rules and gates
+        type: object
+        properties:
+          apiVersion:
+            description: 'APIVersion defines the versioned schema'
+            type: string
+          kind:
+            description: 'Kind is a string value representing the REST resource'
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: PromotionPolicySpec defines the desired state of PromotionPolicy
+            type: object
+            properties:
+              displayName:
+                description: Human-readable name for the policy
+                type: string
+              description:
+                description: Policy description
+                type: string
+              channels:
+                description: Promotion channel definitions
+                type: array
+                items:
+                  type: object
+                  properties:
+                    name:
+                      description: Channel name (e.g., dev, test, prod)
+                      type: string
+                    displayName:
+                      description: Human-readable channel name
+                      type: string
+                    order:
+                      description: Channel order (lower numbers promoted first)
+                      type: integer
+                      minimum: 0
+                    autoPromote:
+                      description: Whether to auto-promote to this channel
+                      type: boolean
+                      default: false
+                    gates:
+                      description: Gates required for promotion to this channel
+                      type: object
+                      properties:
+                        requireSBOM:
+                          description: Require SBOM generation
+                          type: boolean
+                          default: true
+                        requireSigning:
+                          description: Require artifact signing
+                          type: boolean
+                          default: false
+                        requireAttestation:
+                          description: Require provenance attestation
+                          type: boolean
+                          default: false
+                        maxCriticalCVEs:
+                          description: Maximum allowed critical CVEs
+                          type: integer
+                          minimum: 0
+                        maxHighCVEs:
+                          description: Maximum allowed high CVEs
+                          type: integer
+                          minimum: 0
+                        maxMediumCVEs:
+                          description: Maximum allowed medium CVEs
+                          type: integer
+                          minimum: 0
+                        licensePolicy:
+                          description: License policy configuration
+                          type: object
+                          properties:
+                            mode:
+                              description: License policy mode
+                              type: string
+                              enum:
+                              - allowlist
+                              - blocklist
+                              - warn
+                              default: warn
+                            allowedLicenses:
+                              description: Allowed license identifiers
+                              type: array
+                              items:
+                                type: string
+                            blockedLicenses:
+                              description: Blocked license identifiers
+                              type: array
+                              items:
+                                type: string
+                        testSuites:
+                          description: Required test suites to pass
+                          type: array
+                          items:
+                            type: string
+                        customPolicies:
+                          description: Custom policy rules (OPA/Conftest)
+                          type: array
+                          items:
+                            type: object
+                            properties:
+                              name:
+                                description: Policy rule name
+                                type: string
+                              policy:
+                                description: Policy rule (Rego)
+                                type: string
+                              severity:
+                                description: Policy violation severity
+                                type: string
+                                enum:
+                                - info
+                                - warning
+                                - error
+                                default: error
+                        approvals:
+                          description: Required manual approvals
+                          type: array
+                          items:
+                            type: object
+                            properties:
+                              name:
+                                description: Approval name
+                                type: string
+                              approvers:
+                                description: List of approver usernames/groups
+                                type: array
+                                items:
+                                  type: string
+                              required:
+                                description: Whether this approval is required
+                                type: boolean
+                                default: true
+                  required:
+                  - name
+                  - order
+              notifications:
+                description: Notification configuration
+                type: object
+                properties:
+                  slack:
+                    description: Slack notification settings
+                    type: object
+                    properties:
+                      enabled:
+                        type: boolean
+                        default: false
+                      webhook:
+                        description: Slack webhook URL (from secret)
+                        type: string
+                      channel:
+                        description: Slack channel
+                        type: string
+                      events:
+                        description: Events to notify on
+                        type: array
+                        items:
+                          type: string
+                          enum:
+                          - promotion-started
+                          - promotion-completed
+                          - promotion-failed
+                          - gate-failed
+                  email:
+                    description: Email notification settings
+                    type: object
+                    properties:
+                      enabled:
+                        type: boolean
+                        default: false
+                      recipients:
+                        description: Email recipients
+                        type: array
+                        items:
+                          type: string
+                      events:
+                        description: Events to notify on
+                        type: array
+                        items:
+                          type: string
+              retentionPolicy:
+                description: Artifact retention policy
+                type: object
+                properties:
+                  dev:
+                    description: Retention for dev channel
+                    type: object
+                    properties:
+                      maxAge:
+                        description: Maximum age (e.g., 7d, 2w, 1m)
+                        type: string
+                        default: 7d
+                      maxCount:
+                        description: Maximum number of artifacts to retain
+                        type: integer
+                        default: 10
+                  test:
+                    description: Retention for test channel
+                    type: object
+                    properties:
+                      maxAge:
+                        type: string
+                        default: 30d
+                      maxCount:
+                        type: integer
+                        default: 50
+                  prod:
+                    description: Retention for prod channel
+                    type: object
+                    properties:
+                      maxAge:
+                        type: string
+                        default: 1y
+                      maxCount:
+                        type: integer
+                        default: 100
+            required:
+            - displayName
+            - channels
+          status:
+            description: PromotionPolicyStatus defines the observed state of PromotionPolicy
+            type: object
+            properties:
+              conditions:
+                description: Conditions represent the latest available observations
+                type: array
+                items:
+                  type: object
+                  properties:
+                    type:
+                      description: Type of condition
+                      type: string
+                    status:
+                      description: Status of the condition
+                      type: string
+                      enum:
+                      - "True"
+                      - "False"
+                      - Unknown
+                    lastTransitionTime:
+                      description: Last time the condition transitioned
+                      type: string
+                      format: date-time
+                    reason:
+                      description: Reason for the condition's last transition
+                      type: string
+                    message:
+                      description: Human readable message
+                      type: string
+                  required:
+                  - type
+                  - status
+              activeChannels:
+                description: Currently active promotion channels
+                type: array
+                items:
+                  type: string
+              lastPromotion:
+                description: Information about the last promotion
+                type: object
+                properties:
+                  systemImage:
+                    description: SystemImage that was promoted
+                    type: string
+                  channel:
+                    description: Channel promoted to
+                    type: string
+                  timestamp:
+                    description: Promotion timestamp
+                    type: string
+                    format: date-time
+                  status:
+                    description: Promotion status
+                    type: string
+                    enum:
+                    - pending
+                    - approved
+                    - completed
+                    - failed
+    additionalPrinterColumns:
+    - name: Channels
+      type: string
+      description: Number of channels
+      jsonPath: .spec.channels[*].name
+    - name: Last Promotion
+      type: date
+      description: Last promotion time
+      jsonPath: .status.lastPromotion.timestamp
+    - name: Age
+      type: date
+      jsonPath: .metadata.creationTimestamp
+    subresources:
+      status: {}

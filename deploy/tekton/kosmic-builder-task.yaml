@@ -1,0 +1,90 @@
+apiVersion: tekton.dev/v1beta1
+kind: Task
+metadata:
+  name: kosmic-builder-task
+  namespace: kosmic-system
+spec:
+  description: Generic builder task for KOSMIC adapters
+  params:
+    - name: adapter-image
+      description: Container image of the builder adapter
+      type: string
+    - name: adapter-config
+      description: JSON configuration for the adapter
+      type: string
+    - name: workspace-dir
+      description: Workspace directory path
+      type: string
+      default: /workspace
+    - name: requires-kvm
+      description: Whether this task requires KVM
+      type: string
+      default: "false"
+    - name: requires-privileged
+      description: Whether this task requires privileged mode
+      type: string
+      default: "false"
+  workspaces:
+    - name: source
+      description: Source workspace containing blueprints/recipes
+    - name: output
+      description: Output workspace for artifacts
+    - name: cache
+      description: Cache workspace for build dependencies
+      optional: true
+  steps:
+    - name: build
+      image: $(params.adapter-image)
+      workingDir: $(params.workspace-dir)
+      env:
+        - name: KOSMIC_CONFIG
+          value: $(params.adapter-config)
+        - name: WORKSPACE_DIR
+          value: $(params.workspace-dir)
+      script: |
+        #!/bin/bash
+        set -euo pipefail
+        
+        echo "Starting KOSMIC builder adapter..."
+        echo "Config: $KOSMIC_CONFIG"
+        
+        # Copy source files to workspace
+        if [ -d "$(workspaces.source.path)" ]; then
+          cp -r "$(workspaces.source.path)"/* "$(params.workspace-dir)/" || true
+        fi
+        
+        # Run the adapter with configuration
+        echo "$KOSMIC_CONFIG" | /usr/local/bin/entrypoint.sh
+        
+        # Copy outputs to output workspace
+        if [ -d "$(params.workspace-dir)/outputs" ]; then
+          cp -r "$(params.workspace-dir)/outputs"/* "$(workspaces.output.path)/"
+        fi
+        
+        echo "Builder adapter completed successfully"
+      securityContext:
+        privileged: $(params.requires-privileged)
+        runAsUser: 0
+      volumeMounts:
+        - name: dev-kvm
+          mountPath: /dev/kvm
+          readOnly: false
+        - name: cache-volume
+          mountPath: /var/cache/kosmic
+          readOnly: false
+  volumes:
+    - name: dev-kvm
+      hostPath:
+        path: /dev/kvm
+        type: CharDevice
+    - name: cache-volume
+      persistentVolumeClaim:
+        claimName: kosmic-cache-pvc
+  nodeSelector:
+    # Only schedule on nodes with KVM if required
+    kubernetes.io/kvm: "true"
+  tolerations:
+    - key: kosmic.dev/kvm-required
+      operator: Equal
+      value: "true"
+      effect: NoSchedule

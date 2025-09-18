@@ -1,0 +1,88 @@
+apiVersion: kosmic.dev/v1alpha1
+kind: SystemImage
+metadata:
+  name: debian12-minimal
+  namespace: kosmic-system
+spec:
+  distro:
+    family: debian
+    release: "12"
+    arch: [amd64, arm64]
+  sources:
+    repos: [main, contrib, non-free]
+    mirrors:
+      mode: latest
+  chain:
+    - uses: debos
+      with:
+        recipe: debian-minimal.yaml
+        suite: bookworm
+        mirror: http://deb.debian.org/debian
+    - uses: virt.customize
+      with:
+        commands:
+          - apt-get update
+          - apt-get install -y cloud-init
+          - systemctl enable cloud-init
+    - uses: packer.aws
+      with:
+        template: packer/debian-aws.json
+  artifacts:
+    - format: qcow2
+      size: 2GB
+    - format: raw
+      compression: gzip
+    - format: ami
+  kvmPolicy: auto
+  tests: [boot-test]
+  policyGates:
+    requireSBOM: true
+    maxCriticalCVEs: 0
+    maxHighCVEs: 10
+  publish:
+    oci:
+      registry: ghcr.io/tacitness
+      repository: debian12-minimal
+    s3:
+      bucket: kosmic-artifacts
+      prefix: debian12/
+---
+apiVersion: kosmic.dev/v1alpha1
+kind: BuilderPlugin
+metadata:
+  name: debos
+  namespace: kosmic-system
+spec:
+  displayName: "Debos"
+  description: "Debian-based OS builder"
+  version: "1.0.0"
+  image: "ghcr.io/tacitness/adapter-debos:v0.1.0"
+  capabilities:
+    formats: [raw, qcow2, rootfs]
+    distroFamilies: [debian, ubuntu]
+    architectures: [amd64, arm64, armv7]
+    requiresKVM: false
+    requiresPrivileged: true
+    requiresNetworking: true
+  parameters:
+    recipe:
+      type: string
+      description: "Debos recipe file"
+      required: true
+    suite:
+      type: string
+      description: "Debian suite"
+      default: "bookworm"
+    mirror:
+      type: string
+      description: "Debian mirror URL"
+      default: "http://deb.debian.org/debian"
+  resources:
+    requests:
+      cpu: "500m"
+      memory: "1Gi"
+      storage: "5Gi"
+    limits:
+      cpu: "2000m"
+      memory: "4Gi"
+      storage: "20Gi"
