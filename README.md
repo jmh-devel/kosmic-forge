@@ -1,5 +1,6 @@
 # Kosmic Forge + PRISM Inspector
 @10 minute scaffold w/Grok Code Fast 1 (Preview);
+ - notes it build out prism as well which should be separate repo: jmh-devel/prism-inspector
 
 A Kubernetes-native full-spectrum Linux image factory with universal inspection.
 
